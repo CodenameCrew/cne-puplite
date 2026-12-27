@@ -19,6 +19,7 @@
 
 #define transformInstance(M, T) (M = M * T)
 #define transformSkinned(M, S) (M = M * S)
+#define multiplyTransform(M, P) M[0] * P.x + M[1] * P.y + M[2] * P.z + M[3]
 
 #if defined(BILLBOARD)
 mat4 transformBillboard(inout mat4 M, in mat4 viewMatrix) {
@@ -90,9 +91,8 @@ void mainVert_basic(void)
 	// but it would take tons and tons of operations in HScript and we don't want that either
 	mat4 invfmodelView = fusedInverseTranspose(fmodelView);
 	
-	vec4 localPosition = vec4(foxlite_Position.xyz, 1.0);
-	vec4 worldPosition = worldTransform * localPosition;
-	viewPosition = fmodelView * localPosition;
+	vec4 worldPosition = multiplyTransform(worldTransform, foxlite_Position.xyz);
+	viewPosition = multiplyTransform(fmodelView, foxlite_Position.xyz);
 
 	modelViewNormal = normalize(basis(invfmodelView) * foxlite_Normal);
 
@@ -146,7 +146,8 @@ void mainVert_basic(void)
 	setupShadows(worldPosition, modelViewNormal);
 	#endif
 
-	gl_Position = projection * viewPosition;
+	gl_Position = projection[0] * viewPosition.x + projection[1] * viewPosition.y
+		+ projection[2] * viewPosition.z + projection[3] * viewPosition.w;
 
 	/////////////////////////////// Motion vectors ///////////////////////////////
 
@@ -164,8 +165,9 @@ void mainVert_basic(void)
 	mat4 prevFmodelView = prevView * prevWorldTransform;
 	#endif
 
-	vec4 prevViewPos = prevFmodelView * localPosition;
-	vec4 prevClipPos = projection * prevViewPos;
+	vec4 prevViewPos = multiplyTransform(prevFmodelView, foxlite_Position.xyz);
+	vec4 prevClipPos = projection[0] * prevViewPos.x + projection[1] * prevViewPos.y
+		+ projection[2] * prevViewPos.z + projection[3] * prevViewPos.w;
 
 	motionCurClipPos = gl_Position;
 	motionPrevClipPos = prevClipPos;
