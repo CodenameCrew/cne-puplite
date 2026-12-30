@@ -2,8 +2,6 @@
 package foxlite;
 
 import EReg;
-import StringTools;
-import haxe.ds.IntMap;
 import haxe.ds.StringMap;
 import foxlite.FoxCache;
 import foxlite.loaders.FoxLoaderUtil;
@@ -13,7 +11,6 @@ import foxlite.system.Int32BufferCache;
 import foxlite.texture.FoxTexture;
 
 import openfl.display3D.Context3D;
-import openfl.display3D.Program3D;
 import openfl.geom.Matrix3D;
 import openfl.geom.Vector3D;
 
@@ -21,6 +18,11 @@ import lime.math.Vector2;
 import lime.utils.Float32Array;
 import lime.utils.Assets;
 import lime.graphics.opengl.GL;
+#if foxlite_polymod
+import lime.utils.DataPointer;
+#end
+
+using StringTools;
 
 // Uniform constant types for switch statement
 @:dox(hide) abstract UType(Int) from Int to Int {
@@ -52,7 +54,6 @@ typedef FoxShaderProgramData = {
 }
 
 class FoxShader {
-
 	public inline static final BASIC:String = "foxlite/basic";
 	public inline static final MINIMAL:String = "foxlite/minimal";
 	public inline static final SKY:String = "foxlite/sky_panorama";
@@ -150,7 +151,7 @@ class FoxShader {
 		gl = context.gl;
 	}
 
-	public static function staticInit() {}
+	public static function staticInit():Void {}
 
 	public static function fromSources(vert:String, frag:String, ?flags:Array<String>, ?output:FoxShader):FoxShader {
 		var shader = output ?? new FoxShader();
@@ -160,43 +161,43 @@ class FoxShader {
 		frag = FoxShader.processIncludes(frag);
 
 		// ---- Process OPENGL pragma ----
-		
+
 		var gl3VersionCode = switch(FoxRenderer.renderContext) {
 			case 'OPENGL': OPENGL3_VERSION;
 			case 'WEBGL', 'OPENGLES': OPENGL3_VERSION_ES;
 			default: "";
 		}
-		vert = StringTools.replace(vert, PRAGMA_OPENGL3, gl3VersionCode);
-		frag = StringTools.replace(frag, PRAGMA_OPENGL3, gl3VersionCode);
+		vert = vert.replace(PRAGMA_OPENGL3, gl3VersionCode);
+		frag = frag.replace(PRAGMA_OPENGL3, gl3VersionCode);
 
 		if(FoxRenderer.renderContext == "OPENGL") {
-			vert = StringTools.replace(vert, PRAGMA_OPENGL4, OPENGL4_VERSION);
-			frag = StringTools.replace(frag, PRAGMA_OPENGL4, OPENGL4_VERSION);
+			vert = vert.replace(PRAGMA_OPENGL4, OPENGL4_VERSION);
+			frag = frag.replace(PRAGMA_OPENGL4, OPENGL4_VERSION);
 		}
 
 		var openglContextVersion = '#version ${FoxRenderer.getGLSLVersion()}';
-		vert = StringTools.replace(vert, PRAGMA_OPENGL_AUTO, openglContextVersion);
-		frag = StringTools.replace(frag, PRAGMA_OPENGL_AUTO, openglContextVersion);
-		
+		vert = vert.replace(PRAGMA_OPENGL_AUTO, openglContextVersion);
+		frag = frag.replace(PRAGMA_OPENGL_AUTO, openglContextVersion);
+
 		// ---- Process foxlite flags ----
 
 		var vertexID = '#define VERTEX\n';
 		var fragmentID = '#define FRAGMENT\n';
-
-		if(flags == null) flags = [];
-		else flags = flags.copy();
+	
+		flags = flags == null ? [] : flags.copy();
 
 		if(FoxRenderer.renderContext == "WEBGL") flags.push('WEB_GL=${FoxRenderer.getGLVersion()}');
-		
+
 		flags = FoxShader.sanitizeFlags(flags);
 
 		var defs:String = "";
 		for(def in flags) defs += '#define $def\n';
 			
-		vert = StringTools.replace(vert, PRAGMA_FOXFLAGS, vertexID + defs);
-		frag = StringTools.replace(frag, PRAGMA_FOXFLAGS, fragmentID + defs);
-			
-		for(flag in flags) if(!shader.shaderDefines.contains(flag)) shader.shaderDefines.push(flag);
+		vert = vert.replace(PRAGMA_FOXFLAGS, vertexID + defs);
+		frag = frag.replace(PRAGMA_FOXFLAGS, fragmentID + defs);
+
+		shader.shaderDefines.resize(0);
+		for(flag in flags) shader.shaderDefines.push(flag);
 
 		// Save sources
 		// TODO: Save original sources somewhere, so recompile() actually works
@@ -207,9 +208,9 @@ class FoxShader {
 		// Shadow shader
 		// TODO: same of the above
 		var shadowShader = new FoxShader();
-		var shadowCheck = FoxShader.PRAGMA_SHADOW_PROGRAM;
-		shadowShader.__fragSource = StringTools.replace(frag, shadowCheck, "#define SHADOW_PASS");
-		shadowShader.__vertSource = StringTools.replace(vert, shadowCheck, "#define SHADOW_PASS");
+		var shadowCheck = #if !foxlite_polymod FoxShader.PRAGMA_SHADOW_PROGRAM; #else "#pragma shadow_program_check"; #end 
+		shadowShader.__fragSource = frag.replace(shadowCheck, "#define SHADOW_PASS");
+		shadowShader.__vertSource = vert.replace(shadowCheck, "#define SHADOW_PASS");
 		shadowShader.__needsCompiling = true;
 		shader.shadow = shadowShader;
 
@@ -232,17 +233,14 @@ class FoxShader {
 			}
 
 			// Skip if it's inside a comment
-			if(StringTools.startsWith(line, "//") ||
-			   StringTools.startsWith(line, "/*") ||
-			   StringTools.startsWith(line, "*")
-			) {
+			if(line.startsWith("//") || line.startsWith("/*") || line.startsWith("*")) {
 				source = includes.replace(source, "// Skipped: " + file);
 				continue;
 			}
 			#if foxlite_verbose
 			FoxLog.log("FoxShader", "Including shader source: " + file);
 			#end
-			
+
 			list.push(file);
 			var incPath = FoxLoaderUtil.shaderIncludeRoot(file);
 			var cache = FoxCache.shaderIncludes().get(incPath);
@@ -252,13 +250,12 @@ class FoxShader {
 				if(cache == null) {
 					FoxLog.warning('FoxShader', 'FILE NOT FOUND: $incPath');
 					cache = '// MISSING SOURCE: "$file" ($incPath)';
-				}
-				else { 
+				} else { 
 					// If using main sources as include, remove version pragmas
 					cache = pragmaOGLInc.replace(cache, "");
 					cache = '#pragma include(${
 						// replace this with smth better eventually
-						StringTools.replace(StringTools.replace(file, ".", "__"), "/", "#")
+						file.replace(".", "__").replace("/", "#")
 					})\n$cache\n#pragma endinclude()';
 					FoxCache.shaderIncludes().set(incPath, cache);
 				}
@@ -269,14 +266,14 @@ class FoxShader {
 	}
 
 	public static function fromAsset(name:String, ?flagsDefs:Array<String>):FoxShader {
-		var flags:Array<String> = [];
-		if(flagsDefs != null) flags = FoxShader.sanitizeFlags(flagsDefs);
+		var flags:Array<String> = flagsDefs == null ? [] : flagsDefs.copy();
+
 		// Javascript removes [ ] when converting an array to string so we add them back
 		// We don't use the #if js preprocessor because Polymod has a parsing bug.
 		var defHash:String = flags.toString();
-		if(!StringTools.startsWith(defHash, '[')) defHash = '[$defHash]';
+		if(!defHash.startsWith('[')) defHash = '[$defHash]';
 		if(FoxCache.shaders().exists(name + defHash)) return FoxCache.shaders().get(name + defHash);
-		
+
 		var vert:String = FoxLoaderUtil.shaderVert(name);
 		var frag:String = FoxLoaderUtil.shaderFrag(name);
 		
@@ -333,7 +330,7 @@ class FoxShader {
 			var location = gl.getUniformLocation(glProgram, info.name);
 			var name = info.name;
 			// Sanitize for uniform arrays, but allow struct arrays
-			if(StringTools.endsWith(name, "[0]")) name = StringTools.replace(name, "[0]", ""); 
+			if(name.endsWith("[0]")) name = name.replace("[0]", ""); 
 
 			uniformCache.set(name, {
 				location: cast location,
@@ -405,23 +402,54 @@ class FoxShader {
 	}
 
 	public static function sanitizeFlags(flags:Array<String>):Array<String> {
-		var sanitizedFlags:Array<String> = [];
+		// use maps for O(n)?
+		final addedFlags:Map<String, Bool> = [];
+		final excludedFlags:Map<String, Bool> = [];
 		
-		function checkAndAdd(f:Any) {
-			if(!Std.isOfType(f, String)) return;
-			
-			var flagString = StringTools.trim(f).toUpperCase();
-			if(flagString.length == 0) return;
-			var flagComps:Array<String> = flagString.split("="); // Check flags that have values on them
-			var flag:String = StringTools.trim(flagComps[0]);
-			var flagValue:String = StringTools.trim(flagComps[1] ?? "");
-			if(sanitizedFlags.filter(ff -> StringTools.startsWith(ff, flag)).length == 0) { // Add if doesn't exist
-				sanitizedFlags.push(flagValue != "" ? '$flag $flagValue' : flag);
+		var sanitizedFlags:Array<String> = [];
+
+		function checkAndAdd(f:Any):Void { // Who tf puts a function inside a function??
+			if(f == null || !Std.isOfType(f, String)) return;
+
+			final flagString:String = cast(f, String).trim().toUpperCase();
+			if (flagString.length == 0) return;
+
+			// Check flags that have values on them
+			final equals:Int = flagString.indexOf("=");
+			final flag:String = equals >= 0 ? flagString.substr(0, equals).trim() : flagString;
+			final flagValue:String = equals >= 0 ? flagString.substr(equals + 1).trim() : "";
+
+			if (flag.length == 0) return;
+
+			if (flag.startsWith("NO_") || flag.startsWith("!")) {
+				final excludes:String = flag.startsWith("NO_") ? flag.substr(3) : flag.substr(1);
+				if (excludes.length > 0) 
+					excludedFlags.set(excludes, true);
+				return;
 			}
+
+			if (addedFlags.exists(flag)) return;
+
+			// Add if doesn't exist
+			addedFlags.set(flag, true);
+			sanitizedFlags.push(flagValue.length > 0 ? '$flag $flagValue' : flag);
 		}
 
 		for(f in flags) checkAndAdd(f);
 		for(f in FoxShader.GLOBAL_FLAGS) checkAndAdd(f);
+
+		/**
+		 * This is something I wanted for PSX hi
+		 * I wanted flags like `DITHER` and `PSX_AFFINE_MAPPING` to apply to every material automatically except a few
+		 * So I made it so I can define the "except a few" with `NO_DITHER` or `!PSX_AFFINE_MAPPING` and it compiled it without those flags
+		 * Also fixed other weird things like `HI` matching `HIGH` for example I think (?)
+		 * Another fix I made is  it would sanitize flags twice; once in fromSources and another in fromAsset so
+		*/
+		if (excludedFlags.keys().hasNext())
+			sanitizedFlags = sanitizedFlags.filter(ff -> {
+				final flag:String = ff.split(" ")[0];
+				return !excludedFlags.exists(flag);
+			});
 
 		sanitizedFlags.sort((a:String, b:String) -> a < b ? -1 : 1);
 		return sanitizedFlags;
@@ -443,7 +471,7 @@ class FoxShader {
 		// Check in cache if we have a shader with these flags from the assetsKey
 		// And use its programs instead
 		var defHash = flags.toString();
-		if(!StringTools.startsWith(defHash, '[')) defHash = '[$defHash]';
+		if(!defHash.startsWith('[')) defHash = '[$defHash]';
 
 		var cache = FoxCache.shaders().get(assetsKey + defHash);
 		if(cache != null) {
@@ -462,14 +490,12 @@ class FoxShader {
 		}
 	}
 
-	public inline function getVertexShaderLog():String {
+	public inline function getVertexShaderLog():String
 		return gl.getShaderInfoLog(program.glVertexShader);
-	}
 
-	public inline function getFragmentShaderLog():String {
+	public inline function getFragmentShaderLog():String
 		return gl.getShaderInfoLog(program.glFragmentShader);
-	}
-	
+
 	/*
 	* Setting values:
 	* The function will switch the program in order to access its uniforms and state
@@ -493,9 +519,8 @@ class FoxShader {
 		}
 	}
 
-	public inline function setBool(name:String, value:Bool):Void {
-		setInt(name, value ? 1 : 0);
-	}
+	public inline function setBool(name:String, value:Bool):Void
+		setInt(name, untyped __cpp__("(({0}) ? 1 : 0)", value));
 
 	public function setSampler2D(name:String, value:FoxTexture):Void {
 		if(value == null) textureInput.remove(name);
@@ -566,9 +591,8 @@ class FoxShader {
 	}
 
 	// For: bool, bvec2, bvec3, bvec4
-	public inline function setBoolArray(name:String, values:Array<Bool>):Void {
+	public inline function setBoolArray(name:String, values:Array<Bool>):Void
 		setIntArray(name, cast values);
-	}
 
 	// Vector and Matrix variations
 
@@ -595,6 +619,7 @@ class FoxShader {
 			gl.uniform4f(cast location, v.x, v.y, v.z, v.w);
 		}
 	}
+
 	public function setMatrix4(name:String, value:Matrix3D):Void {
 		var location = uniformCache.get(name)?.location;
 		if(location != null) {
@@ -611,13 +636,11 @@ class FoxShader {
 		gl.uniformMatrix4fv(cast data.location, false, value);
 	}
 
-	public inline function getGLProgram() {
+	public inline function getGLProgram()
 		return program?.glProgram;
-	}
 
-	public inline function getGLShadowProgram() {
+	public inline function getGLShadowProgram()
 		return shadow?.program?.glProgram;
-	}
 
 	public function disposeProgram() {
 		if(program != null) {
@@ -625,8 +648,7 @@ class FoxShader {
 				GL.deleteProgram(program.glProgram);
 				GL.deleteShader(program.glFragmentShader);
 				GL.deleteShader(program.glVertexShader);
-			}
-			else {
+			} else {
 				program.glProgram = null;
 				program.glFragmentShader = null;
 				program.glVertexShader = null;
