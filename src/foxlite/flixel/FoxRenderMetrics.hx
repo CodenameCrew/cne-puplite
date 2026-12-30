@@ -9,7 +9,7 @@ import haxe.Timer;
 class FoxRenderMetrics extends FlxSpriteGroup {
 
 	public var template = StringTools.replace('
-	-- FoxLite $0 --
+	-- PupLite $0 --
 	renderContext: $8
 	drawCalls: $1
 	triangles: $2
