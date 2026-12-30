@@ -418,8 +418,8 @@ class FoxShader {
 
 			if (flag.length == 0) return;
 
-			if (flag.startsWith("NO_") || flag.startsWith("!")) {
-				final excludes:String = flag.startsWith("NO_") ? flag.substr(3) : flag.substr(1);
+			if (flag.startsWith("!")) {
+				final excludes:String = flag.substr(1);
 				if (excludes.length > 0) 
 					excludedFlags.set(excludes, true);
 				return;
@@ -438,7 +438,7 @@ class FoxShader {
 		/**
 		 * This is something I wanted for PSX hi
 		 * I wanted flags like `DITHER` and `PSX_AFFINE_MAPPING` to apply to every material automatically except a few
-		 * So I made it so I can define the "except a few" with `NO_DITHER` or `!PSX_AFFINE_MAPPING` and it compiled it without those flags
+		 * So I made it so I can define the "except a few" with `!DITHER` or `!PSX_AFFINE_MAPPING` and it compiled it without those flags
 		 * Also fixed other weird things like `HI` matching `HIGH` for example I think (?)
 		 * Another fix I made is  it would sanitize flags twice; once in fromSources and another in fromAsset so
 		*/
