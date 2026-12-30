@@ -18,9 +18,6 @@ import lime.math.Vector2;
 import lime.utils.Float32Array;
 import lime.utils.Assets;
 import lime.graphics.opengl.GL;
-#if foxlite_polymod
-import lime.utils.DataPointer;
-#end
 
 using StringTools;
 
@@ -208,7 +205,7 @@ class FoxShader {
 		// Shadow shader
 		// TODO: same of the above
 		var shadowShader = new FoxShader();
-		var shadowCheck = #if !foxlite_polymod FoxShader.PRAGMA_SHADOW_PROGRAM; #else "#pragma shadow_program_check"; #end 
+		var shadowCheck = FoxShader.PRAGMA_SHADOW_PROGRAM;
 		shadowShader.__fragSource = frag.replace(shadowCheck, "#define SHADOW_PASS");
 		shadowShader.__vertSource = vert.replace(shadowCheck, "#define SHADOW_PASS");
 		shadowShader.__needsCompiling = true;
@@ -402,10 +399,10 @@ class FoxShader {
 	}
 
 	public static function sanitizeFlags(flags:Array<String>):Array<String> {
-		// use maps for O(n)?
+		// use maps for O(n) -> O(1)?
 		final addedFlags:Map<String, Bool> = [];
 		final excludedFlags:Map<String, Bool> = [];
-		
+
 		var sanitizedFlags:Array<String> = [];
 
 		function checkAndAdd(f:Any):Void { // Who tf puts a function inside a function??
